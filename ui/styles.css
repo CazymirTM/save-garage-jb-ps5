@@ -213,10 +213,11 @@ main.is-entering { animation: sg-rise var(--sg-dur-medium) var(--sg-ease-out); }
   .find-pill.mast-pill .mast-pill-label, .find-pill .find-kbd { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .find-pill.mast-pill { min-width: 0; padding: .3rem .55rem; background: none; border: 0; }
   .nav-links .mast-pill-label, .nav-prefs .mast-pill-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  /* large text (Display, 200%): the groups wrap, or Colours and Display slid off the start edge, out of reach (1.69.0) */
+  .nav-links #fork-donate-pill .mast-pill-label { position: static; width: auto; height: auto; padding: 0; margin: 0; overflow: visible; clip: auto; white-space: nowrap; }
+  /* large text (Display, 200%): the groups wrap, or Display slid off the start edge, out of reach (1.69.0) */
   .nav-links, .nav-prefs { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0; }
-  #help-pill { font-size: 0; }
-  #help-pill .icon { width: 1.1rem; height: 1.1rem; }
+  #help-pill { font-size: var(--sg-text-label); }
+  #help-pill .icon { width: 1.05rem; height: 1.05rem; }
 }
 
 
@@ -6512,13 +6513,21 @@ details.sp-fold > summary .cp3-picked { margin-inline-start: auto; }
 .jb-pc-guide code { font-family: var(--sg-font-mono); font-size: .85em; padding: .08rem .35rem; border-radius: .3rem; background: var(--sg-surface-sunken); color: var(--sg-text-1); }
 
 /* ==== JB-PS5 Fork: Persistent Support & Crypto Donations Banner & Modal ==== */
-.fork-donate-pill {
-  border-color: color-mix(in srgb, #f7931a 65%, var(--sg-coral));
-  background: linear-gradient(135deg, rgb(247 147 26 / .18), rgb(250 40 137 / .18));
-  color: var(--sg-text-1); font-weight: 700;
-  box-shadow: 0 0 18px rgb(250 40 137 / .22);
+.fork-donate-pill,
+#fork-donate-pill.mast-pill {
+  min-height: 2.85rem;
+  padding: .62rem 1.35rem;
+  font-size: 1.06rem;
+  font-weight: 800;
+  letter-spacing: .01em;
+  border: 2px solid color-mix(in srgb, #f7931a 72%, var(--sg-coral));
+  background: linear-gradient(135deg, rgb(247 147 26 / .24), rgb(250 40 137 / .24));
+  color: var(--sg-text-1);
+  box-shadow: 0 0 22px rgb(250 40 137 / .28);
 }
-.fork-donate-pill .icon { color: #ff6b9d; animation: fdPulse 1.9s ease-in-out infinite; }
+.fork-donate-pill .icon,
+#fork-donate-pill.mast-pill .icon { width: 1.35rem; height: 1.35rem; color: #ff6b9d; animation: fdPulse 1.9s ease-in-out infinite; }
+[data-nav="b"] #fork-donate-pill.mast-pill { padding: .55rem 1.15rem; font-size: 1rem; }
 .fork-foot-donate { color: #f7931a; }
 @keyframes fdPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 .fd-banner {

@@ -755,6 +755,7 @@
     start_failed: 'the new version didn’t start', internal: 'something went wrong',
     tls_revocation_check: 'Windows couldn’t check the download’s security certificate (a firewall, antivirus or network blocked the check)'};
   const RELEASES = 'https://github.com/chewlord76/save-garage-jb-ps5/releases';
+  const ISSUES_URL = 'https://github.com/chewlord76/save-garage-jb-ps5/issues';
   // 1.59.0: GarlicSaves allows so many sign-in codes an hour per network (garlicsaves.com/api/docs: 20 per IP), so a
   // 429 to the code request is about the network, not the sign-in's own jobs (RATE_LIMITED is about those)
   const SIGNIN_LIMITED = 'GarlicSaves is limiting sign-in requests from your network right now. If you’re on a VPN or shared Wi-Fi, others on it count too.';
@@ -2411,7 +2412,8 @@
     // 1.60.0 (uilag-160): each poll writes only what changed. The same text or attribute written again every second
     // was a change to the page each time (the translation and the calmer-screens observers ran, and the next drawing
     // measured the whole page again), on every step, for as long as Save Garage was open
-    setText($('#version'), st.version ? 'Version ' + st.version : '');
+    setText($('#version'), '');
+    setHidden($('#version'), true);
     setHidden($('#quit'), !st.canQuit);
     renderUpdate();
   }
@@ -2442,11 +2444,9 @@
     const actions = [
       u.status === 'ready' && !restarting ? `<button class="btn small primary" type="button" data-act="update-restart" ${u.canRestart && !busy ? '' : 'disabled'}${busy ? ` title="${esc(ERR.busy)}"` : ''}>Restart now</button>` : '',
       u.action === 'install' && !restarting ? `<button class="btn small primary" type="button" data-act="update-open">Update to ${esc(u.latest)}</button>` : '',
-      u.action === 'download' ? `<a class="link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Download it</a>`
-        : `<a class="link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Release notes</a>`,
+      u.action === 'download' ? `<a class="link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Download it</a>` : '',
       updIsNew(u) ? `<button class="link" type="button" data-act="update-open">What’s new</button>` : '',
-      `<button class="link" type="button" data-act="update-check" ${['checking', 'downloading'].includes(u.status) || restarting ? 'disabled' : ''}>Check for updates</button>`,
-      `<label class="toggle"><input type="checkbox" role="switch" data-act="update-auto" ${auto ? 'checked' : ''}><span class="track" aria-hidden="true"></span> Update automatically</label>`].join('');
+      `<button class="link" type="button" data-act="update-check" ${['checking', 'downloading'].includes(u.status) || restarting ? 'disabled' : ''}>Check for updates</button>`].join('');
     const sEl = $('#update-status'), aEl = $('#update-actions');
     if (sEl.dataset.html !== status) { sEl.innerHTML = status; sEl.dataset.html = status; }
     if (aEl.dataset.html !== actions) { aEl.innerHTML = actions; aEl.dataset.html = actions; }
@@ -2481,15 +2481,15 @@
   function renderStatus() {
     const down = S.restarting ? '' : S.offline ? '<span class="pill"><span class="dot bad"></span><b>Editor service not answering</b></span>'
       : S.slow ? '<span class="pill"><span class="dot wait"></span><b>Save Garage is taking long to answer</b></span>' : '';
-    const html = [down, '<span class="pill"><span class="dot ok"></span>Jailbroken PS5 · Direct LAN mode</span>'].join('');
-    if (statusEl.dataset.html !== html) { statusEl.innerHTML = html; statusEl.dataset.html = html; }   // a live region: only real changes
+    if (statusEl.dataset.html !== down) { statusEl.innerHTML = down; statusEl.dataset.html = down; }   // a live region: only real changes
+    setHidden(statusEl, !down);
   }
 
   // the steps on the masthead's horizon; while Credits or Help is open, the step the flow is at stays current
   function renderRoute() {
     const st = S.state;
     if (!st) return;
-    setAttr($('#help-pill'), 'aria-current', viewFor(st) === 'help' ? 'page' : 'false');
+    if ($('#help-pill')?.tagName === 'BUTTON') setAttr($('#help-pill'), 'aria-current', viewFor(st) === 'help' ? 'page' : 'false');
     const view = flowView(st);
     const steps = stepsOf(st);
     if (xboxUI()) { window.SGXboxFlow.renderRoute(routeEl); placeSun(); mastArt(view); return; }
@@ -31468,27 +31468,14 @@
   }
 
   function viewHelp() {
-    m3dLoad();
-    const toc = HELP.map(([g, name, icon, flip]) => `<li><a href="#help-${g}">${ic(icon, flip)}<span>${name}</span></a></li>`).join('');
-    const groups = HELP.map(([g, name, icon, flip, list]) => `
-        <section class="help-group" id="help-${g}" aria-labelledby="help-${g}-h">
-          <h2 id="help-${g}-h" tabindex="-1"><span class="porthole" aria-hidden="true">${ic(icon, flip)}</span>${name}</h2>
-          <div class="qa-list">${list.map(([id, q, a]) => `
-            <details class="qa" id="help-${id}" data-keep="help-${id}" ${S.keep['help-' + id] ? 'open' : ''}><summary><span class="qa-q">${q}</span>${ic('chevron-down')}</summary>
-              <div class="qa-a">${typeof a === 'function' ? a() : a}</div></details>`).join('')}</div>
-        </section>`).join('');
     return `${sideBack(S.state)}
       <section class="title-card st3-head"><h1>Help</h1>
-        <p>Find the message or the problem you see. When a step fails, Show details lists what happened.</p>
-        <div class="row"><button type="button" class="btn small" data-act="find-open">${ic('search')}Find a feature</button></div></section>
-      <div class="help">
-        <nav class="help-toc" aria-label="Help"><ol>${toc}</ol></nav>
-        <div class="help-groups">${groups}
-          <section aria-labelledby="cr-donations"><h2 id="cr-donations">Support &amp; Crypto Donations (JB-PS5 Fork)</h2>
-          ${forkDonateBannerHtml('Support chewlord76/save-garage-jb-ps5', 'Donations here go directly to the independent JB-PS5 fork developer — every feature in this app stays 100% free forever.')}</section>
-        <div class="row"><button class="btn primary" data-act="go" data-view="back">Continue${ic('arrow-right', 1)}</button></div>
+        <p>Need help or found a bug? Report it on the SaveGarage JB-PS5 GitHub Issues page.</p>
+        <div class="row">
+          <a class="btn primary" href="${esc(ISSUES_URL)}" target="_blank" rel="noopener noreferrer">${ic('external', 1)}Open GitHub Issues</a>
+          <button class="btn" type="button" data-act="go" data-view="back">Back</button>
         </div>
-      </div>`;
+      </section>`;
   }
 
   // a Help link: the Help view at a group, with one answer open; text: "Help" on an error, "More help" in a callout
@@ -31508,7 +31495,7 @@
     return field ? `The edit for ${name} didn’t match this save (${field}). Reload the page and try again.`
       : `The edit for ${name} didn’t match this save. Reload the page and try again.`;
   }
-  const helpLink = (group, entry, text = 'Help') => `<button class="link help-link" type="button" data-act="go" data-view="help" data-help="${group}"${entry ? ` data-entry="${entry}"` : ''}>${ic('help', 1)}${text}</button>`;
+  const helpLink = (_group, _entry, text = 'Help') => `<a class="link help-link" href="${esc(ISSUES_URL)}" target="_blank" rel="noopener noreferrer">${ic('help', 1)}${text}</a>`;
   // the online guide (1.56.0): a short "Read more" link out to the exact savegarage.dev guide or FAQ section for a topic,
   // so the error card and the key steps point to the same page the Discord helper does (its anchors are mirrored here from
   // savegarage-discord/config/faq-links.json). The link opens in the browser; nothing about the player or their save is sent.
@@ -31949,8 +31936,8 @@
     return `<div class="fix st3-fixes"><div class="section-head"><h2>Fix a problem</h2></div>
       <p class="detail">Pick what you see in the game. Each one opens the tool or the answer for it.</p>
       ${group('game', 'In the game')}${group('net', 'Pairing, sending and PS Plus')}
-      <div class="st3-other"><p class="st3-other-h">Not listed? Search every option with Find a feature, or open Help.</p>
-      <div class="row"><button type="button" class="btn small" data-act="find-open">${ic('search')}Find a feature</button><button type="button" class="btn small quiet" data-act="go" data-view="help">${ic('help', 1)}Help</button></div></div></div>`;
+      <div class="st3-other"><p class="st3-other-h">Not listed? Open a bug report or question on GitHub Issues.</p>
+      <div class="row"><a class="btn small quiet" href="${esc(ISSUES_URL)}" target="_blank" rel="noopener noreferrer">${ic('help', 1)}Help (GitHub Issues)</a></div></div></div>`;
   }
 
   // ---- Support Save Garage (1.37.0). Save Garage is free; a player it helped can leave a tip on savegarage.dev/support,
@@ -32286,9 +32273,7 @@
     return `<div class="upd-state">${status}</div>${actions ? `<div class="dialog-actions">${actions}</div>` : ''}`;
   }
   function updFoot(u, mode) {
-    const auto = S.updAuto ?? u.auto;
     return mode === 'restarting' ? '' : `
-        ${u.mode === 'install' ? `<label class="toggle small"><input type="checkbox" role="switch" data-act="update-auto" ${auto ? 'checked' : ''}><span class="track" aria-hidden="true"></span> Update automatically</label>` : ''}
         <p class="upd-safe">${ic('lock')}<span>Every update is signed by the maintainer and checked before it installs. Your saves, backups and sign-in are never touched.</span></p>`;
   }
   // the parts of the open dialog, each drawn again only when it changes (the notes keep their scroll, the keyboard its place)
@@ -34110,7 +34095,7 @@
     if (a === 'return-pick' && returnFile) { S.slot = returnTarget = b.dataset.file; S.saveAsk = null; S.reviewOpen = false; S.copyOpen = false; S.copyTo = {}; S.mainKey = ''; decryptSlot(S.slot); renderMain(); renderPending(); return; }
     if (a === 'decrypt-slot') { decryptSlot(b.dataset.file); S.mainKey = ''; renderMain(); renderPending(); return; }
     if (a === 'sendto') { S.sendTo = b.dataset.user || null; S.mainKey = ''; renderMain(); return; }
-    if (a === 'find-open') { findOpen(); return; }
+    if (a === 'find-open') { return; }
     if (a === 'open-local-pick') { findGo({open: 'localPick'}); return; }
     if (a === 'vodka-pick') { findGo({open: 'vodka'}); return; }
     if (a === 'vodka-goto') { vodkaGoto(); return; }
@@ -35282,13 +35267,11 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !$('#passed').hidden) { $('#passed').hidden = true; return; }   // "Edits saved" closes on Escape too
     if (e.key === 'Escape' && e.target.type === 'search' && !e.target.value) { e.target.blur(); return; }
-    if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !e.altKey && !$('dialog[open]')) { e.preventDefault(); findOpen(); return; }   // Find a feature
     if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !$('dialog[open]')) {
       const tag = e.target.tagName;
       if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !e.target.isContentEditable) {
         const box = $('input[type="search"]', main);
         if (box && box.offsetParent !== null) { e.preventDefault(); box.focus(); box.select(); return; }
-        if (!findDlg?.open) { e.preventDefault(); findOpen(); return; }   // no search on the page: Find a feature
       }
     }
     if (e.target.dataset?.half) { gaPlateKey(e); return; }                                      // between a plate's halves
