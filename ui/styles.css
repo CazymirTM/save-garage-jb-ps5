@@ -3359,6 +3359,19 @@ details.sr h4 { margin: var(--sg-space-5) 0 var(--sg-space-2); font-size: calc(v
 .credits section > h2 { margin-bottom: .5rem; }
 .credits section > p { color: var(--sg-text-2); max-width: var(--sg-measure); }
 .credits h3 { margin: var(--sg-space-5) 0 var(--sg-space-3); font-size: calc(var(--sg-display-scale) * 1.375rem); }
+.jb-credits-hero {
+  border-color: color-mix(in srgb, #f7931a 48%, var(--sg-coral));
+  background: radial-gradient(circle at top right, rgb(250 40 137 / .14), transparent 55%),
+              linear-gradient(135deg, rgb(247 147 26 / .1), var(--sg-surface-1) 65%);
+}
+.jb-cr-eyebrow { font-size: .74rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--sg-coral); margin-bottom: .25rem; }
+.jb-cr-lead { font-size: 1rem; color: var(--sg-text-1); max-width: var(--sg-measure); }
+.jb-cr-feats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .7rem; margin-top: var(--sg-space-3); }
+.jb-cr-feat { display: grid; gap: .25rem; padding: .75rem .9rem; border-radius: var(--sg-radius-md); background: var(--sg-surface-sunken, rgb(8 7 18 / .65)); border: 1px solid var(--sg-line-2); }
+.jb-cr-feat strong { color: var(--sg-text-1); font-size: .92rem; }
+.jb-cr-feat span { color: var(--sg-text-2); font-size: var(--sg-text-small); line-height: 1.4; }
+.jb-cr-legal { display: grid; gap: .55rem; padding-top: var(--sg-space-3); border-top: 1px solid var(--sg-line-1); }
+.jb-cr-more { margin-top: .35rem; }
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--sg-space-2); margin: var(--sg-space-4) 0 0; padding: 0; list-style: none; }
 .thumbs img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: var(--sg-radius-sm); outline: 1px solid var(--sg-image-outline); outline-offset: -1px; }
 /* the eyes --eyes-at of the way down a 16:9 thumb, which is 27/64 / --zoom as tall as its portrait's <img> */

@@ -31170,48 +31170,64 @@
     return `<div class="side-back"><button type="button" class="back-link" data-act="go" data-view="back">${ic('arrow-right')}<span>Back to</span> <span>${esc(s[1])}</span></button></div>`;
   }
   function viewCredits() {
-    const pics = (kind, rows) => `<ul class="credit-list">${(rows || []).map(([name, file, page, by, pd]) => `<li><img src="art/${kind}/${esc(file)}" alt="" width="${kind === 'weapons' ? '192" height="96' : '320" height="180'}" loading="lazy" decoding="async">
-      <a href="${esc(page)}" target="_blank" rel="noopener noreferrer" data-no-i18n>${esc(name)}</a><span class="by"><span data-no-i18n>${esc(by)}</span>${pd ? ', <em>public domain</em>' : ''}</span></li>`).join('')}</ul>`;
     const made = MADE.map(([name, repo, by, what, licence]) => `<li>
             <h3><a href="${esc(repo)}" target="_blank" rel="noopener noreferrer"><span data-no-i18n>${esc(name)}</span>${ic('external', 1)}</a></h3>
             <p class="made-by">${ic('user')} <span data-no-i18n>${esc(by)}</span> · <span data-no-i18n>${esc(licence)}</span></p>
             <p>${what}</p></li>`).join('');
-    // the colon after each name comes from the stylesheet (.people .what::before), in the reader's own punctuation
     const people = PEOPLE.map(([name, where, what]) => `<li><b data-no-i18n>${esc(name)}</b>${where ? ` <span>${where}</span>` : ''}<span class="what">${what}</span></li>`).join('');
+    const repoUrl = 'https://github.com/chewlord76/save-garage-jb-ps5';
     return `${sideBack(S.state)}
-      <section class="title-card"><h1>Credits</h1>
-        <p data-no-i18n><strong>SaveGarage JB-PS5</strong> is an unofficial modified version of Save Garage adding direct-LAN Jailbroken PS5 integration, and is not made, checked or supported by NotHGM. Based on Save Garage by NotHGM (<a href="https://github.com/NotHGM/save-garage" target="_blank" rel="noopener noreferrer">https://github.com/NotHGM/save-garage</a>).</p>
-        <p>Save Garage builds on the work of the projects and people below.</p></section>
+      <section class="title-card jb-credits-hero">
+        <div class="jb-cr-eyebrow" data-no-i18n>DIRECT-LAN JAILBROKEN PS5 &amp; ANDROID EDITION</div>
+        <h1 data-no-i18n>SaveGarage JB-PS5</h1>
+        <p class="jb-cr-lead" data-no-i18n>Built &amp; maintained by <strong>chewlord76</strong> — direct Wi-Fi / LAN GTA VI Story Mode save editing for jailbroken PS5 consoles with zero Data Transfer, zero cloud queues, and zero manual FTP.</p>
+        <div class="jb-cr-feats">
+          <div class="jb-cr-feat"><strong data-no-i18n>Custom PS5 ELF Payload (:9024)</strong><span>Safe read-only PFS temp mounts, immutable PC &amp; PS5 backups, remount verification, and atomic slot swaps (FW &le;13.60 &amp; 14.00–14.42).</span></div>
+          <div class="jb-cr-feat"><strong data-no-i18n>Zero-Reboot Auto-Deploy &amp; Auto-Update</strong><span>Automatically uploads &amp; restarts updated ELFs via <code>elfldr</code> (:9021) or Payload Manager (:8084) without restarting your PS5.</span></div>
+          <div class="jb-cr-feat"><strong data-no-i18n>Windows App &amp; Android APK</strong><span>Streamlined 3-step editor (Get Save &rarr; Modify &rarr; Send Back) plus PC-port exports (VODKA / VIctory / Whiplash / raw JSAV).</span></div>
+        </div>
+        <div class="row" style="margin-top:var(--sg-space-3)">
+          <a class="btn small primary" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer" data-no-i18n>${ic('github')}chewlord76/save-garage-jb-ps5</a>
+          <a class="btn small" href="${esc(ISSUES_URL)}" target="_blank" rel="noopener noreferrer" data-no-i18n>${ic('help', 1)}Report Issue / Support</a>
+        </div>
+      </section>
       <div class="credits">
-        <section aria-labelledby="cr-code"><h2 id="cr-code">Built on</h2>
-          <ul class="made">${made}</ul></section>
-        <section aria-labelledby="cr-people"><h2 id="cr-people">Contributors</h2>
-          <ul class="people">${people}</ul></section>
-        <section aria-labelledby="cr-art"><h2 id="cr-art">GTA VI artwork</h2><p>From Rockstar Games’ GTA VI website, resized.</p>
-          <ul class="src-links" data-no-i18n><li>${outLink('https://www.rockstargames.com/VI/media/artwork-wallpapers', 'rockstargames.com/VI/media/artwork-wallpapers')}</li>
-            <li>${outLink('https://www.rockstargames.com/VI/media/screenshots', 'rockstargames.com/VI/media/screenshots')}</li></ul>
-          <ul class="thumbs">${CREDIT_ART.map(f => `<li><img${f.includes('portrait') ? ' class="tall"' : ''} src="art/${f}" alt="" width="${f.includes('portrait') ? '900" height="1200' : '1600" height="900'}" loading="lazy" decoding="async"></li>`).join('')}</ul>
-          <p class="note">GTA VI artwork © Rockstar Games. Save Garage is a fan-made tool, not made, approved or endorsed by Rockstar Games or Take-Two Interactive.</p></section>
-        <section aria-labelledby="cr-pics"><h2 id="cr-pics">Weapons and vehicles</h2>
-          <p>Pictures from GTA Wiki (gta.wiki), resized. They show GTA VI and are used as fair use: the wiki’s CC BY-NC-SA 3.0 licence covers its text, not these pictures. Each one links to its file page on the wiki and names who uploaded it.</p>
-          <h3>Weapons</h3>${pics('weapons', ART.credits.weapons)}
-          <h3>Vehicles</h3>${pics('vehicles', ART.credits.vehicles)}
-          <p>Standout vehicle photos: DKSus17’s own, taken on his PS5.</p></section>
-        <section aria-labelledby="cr-missions"><h2 id="cr-missions">Mission images and descriptions</h2>
-          <p>The mission pictures on the Missions tab are from GTABase.com, resized.</p>
-          <p>Some mission descriptions are short summaries written for Save Garage from GTABase.com’s mission guides, in English. The others are the game’s own text.</p>
-          <ul class="src-links" data-no-i18n><li>${outLink(MS_CREDIT, 'gtabase.com/gta-6/missions')}</li></ul></section>
-        <section aria-labelledby="cr-3d"><h2 id="cr-3d">3D models</h2>
-          <p>The 3D views use Save Garage’s own 3D models, exported from the game’s files and hosted at savegarage.dev, not bundled with the app. The viewer uses three.js, MIT licence, and meshoptimizer by Arseny Kapoulkine, MIT licence. The Teleport map’s city models come from GTA VI Explorer (six.mics.dev) by Mic Scripts, a fan website about the game’s files.</p>
-          <ul class="src-links" data-no-i18n><li>${outLink('https://six.mics.dev', 'six.mics.dev')}</li><li>${outLink('vendor/three/LICENSE', 'three.js LICENSE')}</li><li>${outLink('vendor/meshoptimizer/LICENSE.md', 'meshoptimizer LICENSE')}</li></ul></section>
-        <section aria-labelledby="cr-type"><h2 id="cr-type">Fonts and icons</h2>
-          <p>Archivo and Onest, SIL Open Font License 1.1. Icons from Lucide, ISC licence, and the GitHub mark from Simple Icons, CC0. The wordmark, the app icon and the gun and ammo icons were drawn for Save Garage.</p>
-          <ul class="src-links" data-no-i18n><li>${outLink('fonts/Archivo-OFL.txt', 'Archivo-OFL.txt')}</li><li>${outLink('fonts/Onest-OFL.txt', 'Onest-OFL.txt')}</li><li>${outLink('icons-LICENSE.txt', 'icons-LICENSE.txt')}</li></ul></section>
-        <section aria-labelledby="cr-map"><h2 id="cr-map">Teleport map</h2>
-          <p>The Teleport tab’s map and ground heights are derived from the game’s own files: its height map, water, roads and navigation mesh. Save Garage’s own tool turns them into small height grids and lines; the game files themselves aren’t included. The 3D map is drawn with three.js (version 170), MIT licence.</p>
-          <ul class="src-links" data-no-i18n><li>${outLink('vendor/three/LICENSE', 'three.js LICENSE')}</li></ul></section>
-        <section aria-labelledby="cr-donations"><h2 id="cr-donations">Support &amp; Crypto Donations (JB-PS5 Fork)</h2>
-          ${forkDonateBannerHtml('Support chewlord76/save-garage-jb-ps5', 'Donations here go directly to the independent JB-PS5 fork developer — every feature in this app stays 100% free forever.')}</section>
+        <section aria-labelledby="cr-donations">
+          ${forkDonateBannerHtml('Support chewlord76 — SaveGarage JB-PS5', 'Everything in this edition is 100% free forever. BTC and Solana tips directly fund ongoing PS5 firmware support, Android APK builds, and updates!')}
+        </section>
+        <section aria-labelledby="cr-fork-tech"><h2 id="cr-fork-tech">Special Credits (JB-PS5 &amp; Android Integrations)</h2>
+          <ul class="made">
+            <li>
+              <h3><a href="https://github.com/Billyym1/savegarage-apk." target="_blank" rel="noopener noreferrer"><span data-no-i18n>savegarage-apk.</span>${ic('external', 1)}</a></h3>
+              <p class="made-by">${ic('user')} <span data-no-i18n>Billyym1</span> · <span data-no-i18n>Android Chaquopy Port</span></p>
+              <p>Original Android APK wrapper, phone-friendly CSS/touch layout, and Downloads export bridge adapted for the SaveGarage JB-PS5 APK.</p>
+            </li>
+            <li>
+              <h3><a href="https://github.com/phantomptr/ps5upload" target="_blank" rel="noopener noreferrer"><span data-no-i18n>ps5upload</span>${ic('external', 1)}</a></h3>
+              <p class="made-by">${ic('user')} <span data-no-i18n>phantomptr</span> · <span data-no-i18n>AGPL-3.0 / Design Reference</span></p>
+              <p>Zero-reboot ELF takeover mechanism (cooperative shutdown, takeover flag polling, and process naming/sweep) modeled into SaveGarage’s PS5 payload updater.</p>
+            </li>
+            <li>
+              <h3><a href="https://github.com/earthonion/garlic-savemgr" target="_blank" rel="noopener noreferrer"><span data-no-i18n>garlic-savemgr (CMP)</span>${ic('external', 1)}</a></h3>
+              <p class="made-by">${ic('user')} <span data-no-i18n>earthonion</span> · <span data-no-i18n>PS5 PFS Mount / Rebuild</span></p>
+              <p>PS5 save container mount/unmount and CoW PFS rebuild primitives used inside <code>savegarage-jb-ps5.elf</code>.</p>
+            </li>
+          </ul>
+        </section>
+        <section aria-labelledby="cr-legal" class="jb-cr-legal"><h2 id="cr-legal">Licence &amp; Upstream Base Notice</h2>
+          <p class="note" data-no-i18n><strong>SaveGarage JB-PS5</strong> is an unofficial modified version of Save Garage adding direct-LAN Jailbroken PS5 &amp; Android integration, and is not made, checked or supported by NotHGM. Based on Save Garage by NotHGM (<a href="https://github.com/NotHGM/save-garage" target="_blank" rel="noopener noreferrer">https://github.com/NotHGM/save-garage</a>). Free software under GNU GPL v3 with the additional terms in <code>NOTICE</code>.</p>
+          <p class="note">GTA VI artwork © Rockstar Games. Save Garage is a fan-made tool, not made, approved or endorsed by Rockstar Games or Take-Two Interactive.</p>
+          <details class="other-save jb-cr-more"><summary>${ic('chevron-down')}Upstream Open-Source Projects, Contributors &amp; Media Attributions</summary>
+            <div class="stack" style="margin-top:var(--sg-space-3)">
+              <h3>Upstream Projects Built On</h3>
+              <ul class="made">${made}</ul>
+              <h3>Upstream Contributors &amp; Research</h3>
+              <ul class="people">${people}</ul>
+              <h3>Libraries, 3D &amp; Media</h3>
+              <p class="note">Uses three.js (MIT, <code>vendor/three/LICENSE</code>), meshoptimizer (MIT, <code>vendor/meshoptimizer/LICENSE.md</code>), Archivo &amp; Onest fonts (SIL OFL 1.1, <code>fonts/</code>), Lucide icons (ISC, <code>icons-LICENSE.txt</code>), Rockstar Games GTA VI media, GTA Wiki weapon/vehicle images, GTABase mission guides, and GTA VI Explorer city map models.</p>
+            </div>
+          </details>
+        </section>
         <div class="row"><button class="btn primary" data-act="go" data-view="back">Continue${ic('arrow-right', 1)}</button></div>
       </div>`;
   }
