@@ -138,6 +138,8 @@ def main() -> int:
                 if any(part in SKIP_PARTS for part in p.parts) or p.suffix in SKIP_SUFFIXES:
                     continue
                 rel = p.relative_to(ROOT).as_posix()
+                if rel.startswith('assets/sample/'):
+                    continue
                 if rel == 'ui/app.js':
                     zf.writestr(rel, patch_app_js(p.read_text('utf-8')).encode('utf-8'))
                 elif rel == 'ui/styles.css':

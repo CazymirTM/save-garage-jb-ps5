@@ -37,6 +37,8 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
+#include <net/if.h>
+#include <ifaddrs.h>
 #include <dlfcn.h>
 #include <pthread.h>
 
@@ -54,7 +56,7 @@
 #include "CMP/upload_io.h"
 
 #define JB_PORT 9024
-#define JB_PAYLOAD_VERSION "1.69.5"
+#define JB_PAYLOAD_VERSION "1.69.6"
 #define MAX_PATH_LEN CMP_PATH_BYTES
 #define IO_BUF_SIZE (512 * 1024)
 #define MAX_ZIP_UPLOAD (96u * 1024u * 1024u)
@@ -119,7 +121,42 @@ static void elevate_creds(void) {
     kernel_get_ucred_caps(pid, ucaps);
     ucaps[7] |= 0x40;
     kernel_set_ucred_caps(pid, ucaps);
+    intptr_t rootvnode = kernel_get_root_vnode();
+    if (rootvnode && kernel_get_proc_rootdir(pid) != rootvnode) {
+        kernel_set_proc_rootdir(pid, rootvnode);
+    }
+    if (kernel_get_proc_jaildir(pid) != 0) {
+        kernel_set_proc_jaildir(pid, 0);
+    }
     setuid(0);
+}
+
+static int get_lan_ipv4(char *out, size_t cap) {
+    if (!out || cap == 0) return -1;
+    out[0] = 0;
+    struct ifaddrs *ifap = NULL;
+    if (getifaddrs(&ifap) != 0 || !ifap) return -1;
+    int found = 0;
+    for (struct ifaddrs *ifa = ifap; ifa; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+        if (!(ifa->ifa_flags & IFF_UP)) continue;
+#ifdef IFF_LOOPBACK
+        if (ifa->ifa_flags & IFF_LOOPBACK) continue;
+#endif
+        struct sockaddr_in *sin = (struct sockaddr_in *)ifa->ifa_addr;
+        uint32_t ip = ntohl(sin->sin_addr.s_addr);
+        if (ip == INADDR_ANY || ip == INADDR_LOOPBACK) continue;
+        if (inet_ntop(AF_INET, &sin->sin_addr, out, (socklen_t)cap)) {
+            found = 1;
+            if ((ip & 0xFF000000u) == 0x0A000000u ||
+                (ip & 0xFFF00000u) == 0xAC100000u ||
+                (ip & 0xFFFF0000u) == 0xC0A80000u) {
+                break;
+            }
+        }
+    }
+    freeifaddrs(ifap);
+    return found ? 0 : -1;
 }
 
 /* ── CRC32 ──────────────────────────────────────────────────────── */
@@ -1244,6 +1281,9 @@ static int try_bind_jb_port(void) {
     if (fd < 0) return -1;
     int opt = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+#ifdef SO_REUSEPORT
+    setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &opt, sizeof(opt));
+#endif
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -1753,7 +1793,7 @@ static void *client_thread(void *arg) {
     char method[16] = {0}, url[2048] = {0};
     sscanf(req, "%15s %2047s", method, url);
 
-    if (!strcmp(method, "GET") && !strcmp(url, "/api/jb/health")) {
+    if (!strcmp(method, "GET") && (!strcmp(url, "/api/jb/health") || !strcmp(url, "/"))) {
         handle_health(sock);
     } else if (!strcmp(method, "GET") && !strcmp(url, "/api/jb/saves")) {
         handle_saves(sock);
@@ -1777,7 +1817,8 @@ static void *client_thread(void *arg) {
 int main(void) {
     sg_set_thread_name(SG_PROC_NAME);
     umask(0);
-    sceUserServiceInitialize(0);
+    int user_prio = 256;
+    sceUserServiceInitialize(&user_prio);
     elevate_creds();
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
@@ -1808,8 +1849,15 @@ int main(void) {
     if (pthread_create(&take_tid, NULL, takeover_poll_thread, NULL) == 0)
         pthread_detach(take_tid);
 
-    notify("Save Garage PS5 v" JB_PAYLOAD_VERSION " ready on port %d", JB_PORT);
-    printf("[SaveGaragePS5] Listening on port %d (pid=%d)\n", JB_PORT, (int)getpid());
+    char lan_ip[64] = {0};
+    get_lan_ipv4(lan_ip, sizeof(lan_ip));
+    if (lan_ip[0]) {
+        notify("Save Garage PS5 v" JB_PAYLOAD_VERSION " ready\nIP: %s | Port: %d", lan_ip, JB_PORT);
+        printf("[SaveGaragePS5] Listening on %s:%d (pid=%d)\n", lan_ip, JB_PORT, (int)getpid());
+    } else {
+        notify("Save Garage PS5 v" JB_PAYLOAD_VERSION " ready on port %d", JB_PORT);
+        printf("[SaveGaragePS5] Listening on port %d (pid=%d)\n", JB_PORT, (int)getpid());
+    }
 
     while (!g_shutdown) {
         int s = g_srvfd;

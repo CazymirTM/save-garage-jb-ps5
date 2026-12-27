@@ -668,6 +668,84 @@ class JbPs5Tests(unittest.TestCase):
         self.assertIn('/api/jb/shutdown', main_c)
         self.assertIn('SYS_thr_set_name', main_c)
 
+    def test_host_input_cleanup_and_loader_port_recovery(self):
+        self.assertEqual(jbps5.parse_host_input('192.168.1.50'), ('192.168.1.50', None))
+        self.assertEqual(jbps5.parse_host_input('192.168.1.50:8084'), ('192.168.1.50', 8084))
+        self.assertEqual(jbps5.parse_host_input('http://192.168.1.50:9021/manage'), ('192.168.1.50', 9021))
+        self.assertEqual(jbps5.parse_host_input('fe80::1'), ('fe80::1', None))
+        self.assertEqual(jbps5.parse_host_input('[fe80::1]:9024'), ('fe80::1', 9024))
+
+        cfg1 = jbps5.normalize_cfg({'host': 'http://192.168.1.50:8084', 'port': 8084})
+        self.assertEqual(cfg1['host'], '192.168.1.50')
+        self.assertEqual(cfg1['port'], 9024)
+        cfg2 = jbps5.normalize_cfg({'host': '192.168.1.50:9021', 'port': 9021})
+        self.assertEqual(cfg2['host'], '192.168.1.50')
+        self.assertEqual(cfg2['port'], 9024)
+
+        orig_cfg = dict(app.CFG)
+        try:
+            app.CFG['jbPs5'] = {'host': '192.168.1.50', 'port': 9021, 'elfldrPort': 9021, 'pldmgrPort': 8084}
+            self.assertEqual(app._jb_resolve_target('http://192.168.1.77:8084', '8084'), ('192.168.1.77', 9024))
+            self.assertEqual(app._jb_resolve_target('192.168.1.77:9021', None), ('192.168.1.77', 9024))
+        finally:
+            app.CFG.clear()
+            app.CFG.update(orig_cfg)
+
+    def test_health_classifies_wrong_service_ports_and_discover_lan(self):
+        raw_img, bundle = make_ps5_bundle()
+        mock_ps5 = MockPs5Payload(raw_img, bundle)
+        mock_ps5.start()
+        self.addCleanup(mock_ps5.stop)
+
+        class PldmgrHandler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path == '/processes_list':
+                    b = json.dumps({'processes': [{'pid': 55, 'name': 'payload_mgr'}]}).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', str(len(b)))
+                    self.end_headers()
+                    self.wfile.write(b)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        pm = ThreadingHTTPServer(('127.0.0.1', 0), PldmgrHandler)
+        pm_port = pm.server_address[1]
+        threading.Thread(target=pm.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (pm.shutdown(), pm.server_close()))
+
+        with self.assertRaises(jbps5.JbPs5Error) as ctx:
+            jbps5.health('127.0.0.1', pm_port)
+        self.assertEqual(ctx.exception.code, 'jb_wrong_service')
+
+        with self.assertRaises(jbps5.JbPs5Error) as ctx2:
+            jbps5.list_saves('127.0.0.1', pm_port)
+        self.assertEqual(ctx2.exception.code, 'jb_wrong_service')
+
+        rad = jbps5.discover_lan(
+            cfg={'host': '127.0.0.1', 'port': mock_ps5.port, 'elfldrPort': 1, 'pldmgrPort': pm_port},
+            local_ips=[],
+        )
+        self.assertTrue(rad['ok'])
+        self.assertEqual(len(rad['consoles']), 1)
+        c = rad['consoles'][0]
+        self.assertEqual(c['host'], '127.0.0.1')
+        self.assertTrue(c['savegarage'])
+        self.assertTrue(c['pldmgr'])
+        self.assertTrue(c['verified'])
+        self.assertEqual(c['version'], '1.0.0')
+
+    def test_android_gradle_version_matches_release(self):
+        import re
+        gradle = (ROOT / 'android' / 'app' / 'build.gradle').read_text('utf-8')
+        m = re.search(r"versionName\s+'([^']+)'", gradle)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), jbps5.PAYLOAD_VERSION)
+
 
 if __name__ == '__main__':
     unittest.main()

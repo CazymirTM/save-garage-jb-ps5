@@ -12,6 +12,7 @@ STRICT NON-OVERWRITE INVARIANTS:
   and on the PS5 payload), creates a pre-overwrite backup on the PS5 itself, and
   verifies the rebuilt PFS image before replacing the target slot.
 """
+import concurrent.futures
 import hashlib
 import io
 import ipaddress
@@ -20,6 +21,7 @@ import os
 import re
 import socket
 import struct
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -33,8 +35,8 @@ import xboxsave
 DEFAULT_PORT = 9024
 DEFAULT_ELFLDR_PORT = 9021
 DEFAULT_PLDMGR_PORT = 8084
-PAYLOAD_VERSION = '1.69.5'
-CONNECT_TIMEOUT = 5
+PAYLOAD_VERSION = '1.69.6'
+CONNECT_TIMEOUT = 3
 PULL_TIMEOUT = 120
 PUSH_TIMEOUT = 240
 MAX_BUNDLE = 128 * 1024 * 1024
@@ -75,6 +77,34 @@ class JbPs5Error(Exception):
         self.detail = detail
 
 
+def parse_host_input(raw):
+    """Extract (host, optional_port) from an IP, hostname, IP:port, or pasted URL."""
+    text = str(raw or '').strip()
+    if not text:
+        return '', None
+    if '://' in text:
+        parsed = urllib.parse.urlsplit(text)
+        host = (parsed.hostname or '').strip()
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+        return host, port
+    if text.startswith('['):
+        m = re.fullmatch(r'\[([^\]]+)\](?::([0-9]{1,5}))?(?:/.*)?', text)
+        if m:
+            p = int(m.group(2)) if m.group(2) else None
+            return m.group(1).strip(), (p if p and 1 <= p <= 65535 else None)
+    if '/' in text:
+        text = text.split('/', 1)[0].strip()
+    if text.count(':') == 1:
+        h_part, p_part = text.rsplit(':', 1)
+        if h_part and p_part.isdigit():
+            p = int(p_part)
+            return h_part.strip(), (p if 1 <= p <= 65535 else None)
+    return text, None
+
+
 def valid_host(host):
     if not isinstance(host, str) or not host.strip():
         return False
@@ -93,17 +123,30 @@ def check_port(port, default=DEFAULT_PORT):
     return p
 
 
+def is_loader_port(port, elfldr_port=DEFAULT_ELFLDR_PORT, pldmgr_port=DEFAULT_PLDMGR_PORT):
+    """True when port points at elfldr (:9021) or Payload Manager (:8084) instead of SaveGarage (:9024)."""
+    if isinstance(port, bool) or not isinstance(port, int):
+        return False
+    return port in (DEFAULT_ELFLDR_PORT, DEFAULT_PLDMGR_PORT, elfldr_port, pldmgr_port) and port != DEFAULT_PORT
+
+
 def normalize_cfg(cfg):
     if not isinstance(cfg, dict):
         return {'host': '', 'port': DEFAULT_PORT, 'elfldrPort': DEFAULT_ELFLDR_PORT, 'pldmgrPort': DEFAULT_PLDMGR_PORT}
-    host = str(cfg.get('host') or '').strip()
+    host, host_port = parse_host_input(cfg.get('host'))
     if host and not valid_host(host):
         raise ValueError('invalid PS5 IP address or hostname')
+    elfldr_port = check_port(cfg.get('elfldrPort'), DEFAULT_ELFLDR_PORT)
+    pldmgr_port = check_port(cfg.get('pldmgrPort'), DEFAULT_PLDMGR_PORT)
+    raw_port = cfg.get('port')
+    port = check_port(host_port if raw_port is None and host_port is not None else raw_port, DEFAULT_PORT)
+    if is_loader_port(port, elfldr_port, pldmgr_port):
+        port = DEFAULT_PORT
     return {
         'host': host,
-        'port': check_port(cfg.get('port'), DEFAULT_PORT),
-        'elfldrPort': check_port(cfg.get('elfldrPort'), DEFAULT_ELFLDR_PORT),
-        'pldmgrPort': check_port(cfg.get('pldmgrPort'), DEFAULT_PLDMGR_PORT),
+        'port': port,
+        'elfldrPort': elfldr_port,
+        'pldmgrPort': pldmgr_port,
     }
 
 
@@ -139,18 +182,24 @@ def _request(method, url, body=None, headers=None, timeout=CONNECT_TIMEOUT):
         raise JbPs5Error('jb_unreachable', str(e)[:200]) from None
 
 
-def health(host, port=DEFAULT_PORT):
-    _, raw = _request('GET', _base_url(host, port) + '/api/jb/health', timeout=CONNECT_TIMEOUT)
+def health(host, port=DEFAULT_PORT, timeout=CONNECT_TIMEOUT):
+    try:
+        _, raw = _request('GET', _base_url(host, port) + '/api/jb/health', timeout=timeout)
+    except JbPs5Error as e:
+        if e.code == 'http_404':
+            raise JbPs5Error('jb_wrong_service', 'Port %d is running another HTTP service, not savegarage-jb-ps5' % port) from None
+        raise
     try:
         doc = json.loads(raw.decode('utf-8'))
-    except ValueError as e:
-        raise JbPs5Error('jb_bad_response', str(e)) from None
+    except ValueError:
+        raise JbPs5Error('jb_wrong_service', 'Port %d did not answer as savegarage-jb-ps5 (maybe elfldr or another service)' % port) from None
     if not isinstance(doc, dict) or doc.get('service') != 'savegarage-jb-ps5':
         raise JbPs5Error('jb_wrong_service', 'Port %d did not answer as savegarage-jb-ps5' % port)
     return doc
 
 
 def list_saves(host, port=DEFAULT_PORT):
+    health(host, port)
     _, raw = _request('GET', _base_url(host, port) + '/api/jb/saves', timeout=15)
     try:
         doc = json.loads(raw.decode('utf-8'))
@@ -504,6 +553,209 @@ def auto_deploy(host, elf_path, elfldr_port=DEFAULT_ELFLDR_PORT, pldmgr_port=DEF
     if elfldr_doc is not None:
         return {'health': elfldr_doc, 'method': 'elfldr', 'port': check_port(elfldr_port, DEFAULT_ELFLDR_PORT), 'upgradedFrom': None}
     raise JbPs5Error('jb_auto_deploy_unavailable', 'Could not auto-start payload via ' + '; '.join(errors))
+
+
+def _tcp_open(host, port, timeout=0.35):
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _probe_pldmgr(host, port, timeout=0.8):
+    base = 'http://%s:%d' % ('[%s]' % host if ':' in host else host, port)
+    try:
+        _, raw = _request('GET', base + '/processes_list', timeout=timeout)
+        doc = json.loads(raw.decode('utf-8', 'replace'))
+        if isinstance(doc, dict) and isinstance(doc.get('processes'), list):
+            return True
+    except (JbPs5Error, ValueError):
+        pass
+    try:
+        _, raw = _request('GET', base + '/', timeout=timeout)
+        text = raw.decode('utf-8', 'replace')
+        return 'Payload Manager' in text or 'X-PLDMGR' in text or '/manage:upload' in text
+    except JbPs5Error:
+        return False
+
+
+def probe_ps5_host(host, jb_port=DEFAULT_PORT, elfldr_port=DEFAULT_ELFLDR_PORT, pldmgr_port=DEFAULT_PLDMGR_PORT, timeout=0.35):
+    """Inspect a candidate LAN IP for SaveGarage (:9024), Payload Manager (:8084), or elfldr (:9021)."""
+    has_sg = False
+    has_pldmgr = False
+    has_elfldr = False
+    sg_ver = None
+    sg_outdated = False
+    fg_user = None
+
+    if _tcp_open(host, jb_port, timeout=timeout):
+        try:
+            doc = health(host, jb_port)
+            has_sg = True
+            sg_ver = doc.get('version')
+            sg_outdated = payload_outdated(doc)
+            fg_user = doc.get('foregroundUser')
+        except JbPs5Error:
+            pass
+
+    if _tcp_open(host, pldmgr_port, timeout=timeout):
+        has_pldmgr = _probe_pldmgr(host, pldmgr_port, timeout=max(0.8, timeout))
+
+    # Connect-and-close only (0 bytes sent) so raw elfldr sockets are never triggered.
+    if _tcp_open(host, elfldr_port, timeout=timeout):
+        has_elfldr = True
+
+    services = []
+    if has_sg:
+        services.append('savegarage')
+    if has_pldmgr:
+        services.append('pldmgr')
+    if has_elfldr:
+        services.append('elfldr')
+    if not services:
+        return None
+    return {
+        'host': host,
+        'port': jb_port,
+        'elfldrPort': elfldr_port,
+        'pldmgrPort': pldmgr_port,
+        'services': services,
+        'savegarage': has_sg,
+        'pldmgr': has_pldmgr,
+        'elfldr': has_elfldr,
+        'verified': bool(has_sg or has_pldmgr),
+        'version': sg_ver,
+        'outdated': bool(sg_outdated),
+        'foregroundUser': fg_user,
+    }
+
+
+def _rfc1918_rank(ip):
+    if ip.startswith('192.168.'):
+        return 0
+    try:
+        addr = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return 3
+    if addr in ipaddress.IPv4Network('172.16.0.0/12'):
+        return 1
+    if addr in ipaddress.IPv4Network('10.0.0.0/8'):
+        return 2
+    return 3
+
+
+def local_lan_ips():
+    """Return non-loopback local IPv4 addresses sorted with private LAN subnets first."""
+    found = []
+    use_netifs = os.environ.get('SAVEGARAGE_NETIFS') == '1' or sys.platform in ('android', 'ios')
+    if use_netifs:
+        try:
+            import netifs
+            for ip, _ in netifs.ipv4_with_broadcast():
+                if ip not in found:
+                    found.append(ip)
+        except Exception:
+            pass
+    if not found:
+        try:
+            import psutil
+            for rows in psutil.net_if_addrs().values():
+                for addr in rows:
+                    if addr.family == socket.AF_INET and addr.address not in found:
+                        found.append(addr.address)
+        except Exception:
+            pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(('192.0.2.1', 80))
+            ip = s.getsockname()[0]
+            if ip and ip not in found:
+                found.append(ip)
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and ip not in found:
+                found.append(ip)
+    except OSError:
+        pass
+    clean = [ip for ip in found if not ip.startswith(('127.', '169.254.', '0.'))]
+    clean.sort(key=lambda ip: (_rfc1918_rank(ip), ip))
+    return clean
+
+
+def discover_lan(cfg=None, local_ips=None, extra_hosts=(), timeout=0.35, max_workers=96):
+    """Sweep active local /24 subnets (plus any saved/extra hosts) for PS5 payload endpoints."""
+    t0 = time.monotonic()
+    norm = normalize_cfg(cfg or {})
+    saved_host = norm['host']
+    jb_port = norm['port']
+    elfldr_port = norm['elfldrPort']
+    pldmgr_port = norm['pldmgrPort']
+
+    seen = set()
+    targets = []
+
+    def add_target(h):
+        if h and h not in seen:
+            seen.add(h)
+            targets.append(h)
+
+    if saved_host:
+        add_target(saved_host)
+    for h in extra_hosts:
+        clean_h, _ = parse_host_input(h)
+        if valid_host(clean_h):
+            add_target(clean_h)
+
+    ips = list(local_lan_ips() if local_ips is None else local_ips)
+    subnets = []
+    seen_subnets = set()
+    local_set = set(ips)
+    for ip in ips[:3]:
+        parts = ip.split('.')
+        if len(parts) != 4:
+            continue
+        prefix = '.'.join(parts[:3])
+        if prefix in seen_subnets:
+            continue
+        seen_subnets.add(prefix)
+        subnets.append(prefix + '.0/24')
+        for n in range(1, 255):
+            cand = '%s.%d' % (prefix, n)
+            if cand not in local_set:
+                add_target(cand)
+
+    found = []
+    if targets:
+        workers = min(max_workers, len(targets))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(probe_ps5_host, h, jb_port, elfldr_port, pldmgr_port, timeout) for h in targets]
+            for fut in concurrent.futures.as_completed(futs):
+                try:
+                    res = fut.result()
+                except Exception:
+                    res = None
+                if res is not None:
+                    found.append(res)
+
+    found.sort(key=lambda item: (
+        not item['savegarage'],
+        not item['pldmgr'],
+        not item['verified'],
+        not item['elfldr'],
+        item['host'] != saved_host,
+        item['host'],
+    ))
+    return {
+        'ok': True,
+        'consoles': found,
+        'scannedSubnets': subnets,
+        'checkedHosts': len(targets),
+        'elapsedMs': int((time.monotonic() - t0) * 1000),
+    }
 
 
 def save_immutable_backup(backup_root, host, uid, title_id, save_name, raw_image_bytes, bundle_bytes):

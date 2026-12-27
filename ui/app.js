@@ -654,10 +654,13 @@
     enc_no_export: 'There’s no encrypted file to download yet. Encrypt the save first.',
     jb_bad_host: 'Enter a valid jailbroken PS5 IP address or hostname.',
     jb_bad_path: 'That PS5 save path is invalid.',
-    jb_unreachable: 'Could not reach savegarage-jb-ps5.elf on the PS5. Check the IP, port 9024, and make sure the payload is running.',
-    jb_elfldr_unreachable: 'Could not reach elfldr on the PS5 (port 9021). elfldr is optional — launch savegarage-jb-ps5.elf via WebKit AutoLoader / Payload Manager instead, or start elfldr from the Payload Manager app.',
+    jb_unreachable: 'Could not reach savegarage-jb-ps5.elf on the PS5 (port 9024). Make sure Payload Manager (8084) or elfldr (9021) is running on the same Wi-Fi/LAN.',
+    jb_elfldr_unreachable: 'Could not reach elfldr on the PS5 (port 9021). elfldr is optional — launch Payload Manager (8084) or send savegarage-jb-ps5.elf manually instead.',
+    jb_pldmgr_unreachable: 'Could not reach Payload Manager on the PS5 (port 8084). Open Payload Manager or start elfldr (9021) on your PS5.',
+    jb_auto_deploy_unavailable: 'Could not reach Payload Manager (:8084) or elfldr (:9021) on your PS5. Check the IP, same Wi-Fi/LAN, and router AP isolation.',
     jb_elf_missing: 'The PS5 payload binary (savegarage-jb-ps5.elf) was not found.',
-    jb_wrong_service: 'Something else answered on that port instead of savegarage-jb-ps5.',
+    jb_wrong_service: 'Another service answered on that port instead of savegarage-jb-ps5 (service port is 9024; 8084/9021 are loader ports).',
+    jb_scan_failed: 'Could not read saves from savegarage-jb-ps5.elf on the PS5.',
     jb_not_story: 'Only GTA VI story saves (Autosave or manual slots) can be opened in the editor.',
     jb_overwrite_not_confirmed: 'Tick the confirmation checkbox before writing back to the PS5.',
     jb_push_failed: 'Writing back to the PS5 failed. Your original save backup was preserved.',
@@ -3939,15 +3942,40 @@
   }
 
   // ---- direct jailbroken PS5 bridge (engine/jbps5.py + savegarage-jb-ps5.elf) ----
-  const jbState = () => S.jb || (S.jb = {host: null, port: null, elfldrPort: null, pldmgrPort: null, busy: null, msg: null, err: null, saves: null, showAll: false, account: null, sel: null, confirmOverwrite: false, targetPath: null});
+  const jbState = () => S.jb || (S.jb = {host: null, port: null, elfldrPort: null, pldmgrPort: null, busy: null, msg: null, err: null, saves: null, found: null, scannedSubnets: [], scanMs: null, showAll: false, account: null, sel: null, confirmOverwrite: false, targetPath: null});
+  function jbParseHostInput(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return {host: '', port: null};
+    if (t.includes('://')) {
+      try {
+        const u = new URL(t);
+        const p = u.port ? Number(u.port) : null;
+        return {host: u.hostname || '', port: p && p >= 1 && p <= 65535 ? p : null};
+      } catch { /* fall through */ }
+    }
+    const stripped = t.split('/')[0].trim();
+    const parts = stripped.split(':');
+    if (parts.length === 2 && parts[0] && /^\d{1,5}$/.test(parts[1])) {
+      const p = Number(parts[1]);
+      return {host: parts[0].trim(), port: p >= 1 && p <= 65535 ? p : null};
+    }
+    return {host: stripped, port: null};
+  }
   const jbVals = st => {
     const cfg = st?.jbPs5Status || {}, jb = st?.jbPs5 || {}, J = jbState();
-    return {
-      host: (J.host ?? cfg.host ?? jb.host ?? '').trim(),
-      port: Number(J.port ?? cfg.port ?? jb.port ?? 9024) || 9024,
-      elfldrPort: Number(J.elfldrPort ?? cfg.elfldrPort ?? 9021) || 9021,
-      pldmgrPort: Number(J.pldmgrPort ?? cfg.pldmgrPort ?? 8084) || 8084,
-    };
+    const parsed = jbParseHostInput(J.host ?? cfg.host ?? jb.host ?? '');
+    let elfldrPort = Number(J.elfldrPort ?? cfg.elfldrPort ?? 9021) || 9021;
+    let pldmgrPort = Number(J.pldmgrPort ?? cfg.pldmgrPort ?? 8084) || 8084;
+    let port = Number(J.port ?? cfg.port ?? jb.port ?? 9024) || 9024;
+    let portFixedFrom = null;
+    if (parsed.port && parsed.port !== 9024 && (parsed.port === 9021 || parsed.port === 8084 || parsed.port === elfldrPort || parsed.port === pldmgrPort)) {
+      portFixedFrom = portFixedFrom || parsed.port;
+    }
+    if (port !== 9024 && (port === 9021 || port === 8084 || port === elfldrPort || port === pldmgrPort)) {
+      portFixedFrom = port;
+      port = 9024;
+    }
+    return {host: parsed.host, port, elfldrPort, pldmgrPort, portFixedFrom};
   };
   function jbSlotWhen(sv) {
     const iso = sv?.savedAt || unixIso(sv?.mtime);
@@ -4002,23 +4030,38 @@
             <span class="jb-submeta" data-no-i18n>${esc(x.titleId)} · ${(x.size / 1048576).toFixed(1)} MiB · User ${esc(x.uid)}</span>
           </button>`).join('')}</div>`;
     const errHint = J.errCode === 'jb_auto_deploy_unavailable' || J.errCode === 'jb_elfldr_unreachable' || J.errCode === 'jb_pldmgr_unreachable'
-      ? `<p class="note"><strong>Why this happens:</strong> Save Garage tried starting <span class="fn" data-no-i18n>savegarage-jb-ps5.elf</span> automatically via <code>elfldr</code> (:${esc(String(v.elfldrPort))}) and <strong>Payload Manager</strong> (:${esc(String(v.pldmgrPort))}), but neither answered on your PS5. Start <strong>Payload Manager</strong> (or <code>elfldr</code>) on your PS5, verify the IP address, and click <strong>Connect &amp; Scan Saves</strong> again — or launch the ELF manually.</p>`
-      : J.errCode === 'jb_unreachable'
-        ? `<p class="note"><strong>Why this happens:</strong> <span class="fn" data-no-i18n>savegarage-jb-ps5.elf</span> isn’t answering on port ${esc(String(v.port))} on your PS5 yet. Just start <strong>Payload Manager</strong> (:${esc(String(v.pldmgrPort))}) or <code>elfldr</code> (:${esc(String(v.elfldrPort))}) and click <strong>Connect &amp; Scan Saves</strong> — Save Garage will upload and launch the ELF for you automatically.</p>`
+      ? `<p class="note"><strong>Why this happens:</strong> Save Garage tried starting <span class="fn" data-no-i18n>savegarage-jb-ps5.elf</span> automatically via <code>elfldr</code> (:${esc(String(v.elfldrPort))}) and <strong>Payload Manager</strong> (:${esc(String(v.pldmgrPort))}), but neither answered on <code>${esc(v.host || 'your PS5')}</code>. Confirm both devices are on the same Wi-Fi/LAN, open <strong>Payload Manager</strong> (or <code>elfldr</code>) on your PS5, or click <strong>Find PS5 on Wi-Fi</strong> above to detect its IP.</p>`
+      : J.errCode === 'jb_unreachable' || J.errCode === 'jb_wrong_service'
+        ? `<p class="note"><strong>Why this happens:</strong> Keep <strong>Port</strong> at <code>9024</code> (that is <span class="fn" data-no-i18n>savegarage-jb-ps5.elf</span>’s own service port — <code>8084</code> and <code>9021</code> are loader ports used automatically in the background). Start <strong>Payload Manager</strong> or <code>elfldr</code> on your PS5 and click <strong>Connect &amp; Scan Saves</strong> again.</p>`
         : '';
-    const elfldrOpen = S.keep.jbElfldr || ['jb_elfldr_unreachable', 'jb_pldmgr_unreachable', 'jb_auto_deploy_unavailable'].includes(J.errCode);
+    const radarHtml = !Array.isArray(J.found) ? '' : J.found.length
+      ? `<div class="callout info" role="status">
+          <strong>Detected ${J.found.length} PS5 console(s) on LAN:</strong>
+          <div class="row wrap" style="margin-top:var(--sg-space-2);gap:var(--sg-space-2)">${J.found.map(c => {
+            const tags = [
+              c.savegarage ? `SaveGarage v${c.version || '?'} (:${c.port || 9024})` : '',
+              c.pldmgr ? `Payload Mgr (:${c.pldmgrPort || 8084})` : '',
+              c.elfldr ? `elfldr (:${c.elfldrPort || 9021})` : '',
+            ].filter(Boolean).join(' · ');
+            return `<button class="btn small${c.host === v.host ? ' primary' : ''}" type="button" data-act="jb-pick-console" data-host="${esc(c.host)}" data-port="${esc(String(c.port || 9024))}" ${off}><strong>${esc(c.host)}</strong> <span class="note" style="margin:0">(${esc(tags)})</span></button>`;
+          }).join('')}</div>
+        </div>`
+      : `<div class="callout warn" role="status">No PS5 answered on ${esc((J.scannedSubnets || []).join(', ') || 'local Wi-Fi')}. Make sure <strong>Payload Manager</strong> (:${esc(String(v.pldmgrPort))}) or <code>elfldr</code> (:${esc(String(v.elfldrPort))}) is open on the PS5, check that your PS5 &amp; this device share the same Wi-Fi/LAN, or type your PS5 IP manually.</div>`;
+    const elfldrOpen = S.keep.jbElfldr || ['jb_elfldr_unreachable', 'jb_pldmgr_unreachable', 'jb_auto_deploy_unavailable', 'jb_wrong_service'].includes(J.errCode);
     return `<div class="file-pick enc-pick jb-pick" id="jb-ps5-card"><span class="porthole" aria-hidden="true">${ic('console')}</span>
       <div class="fp-text"><strong>Jailbroken PS5 (Direct LAN — Auto-Starts Payload)</strong>
-        <p class="note">Just start <strong>Payload Manager</strong> (:${esc(String(v.pldmgrPort))}) or <code>elfldr</code> (:${esc(String(v.elfldrPort))}) on your PS5 and click <strong>Connect &amp; Scan Saves</strong> — Save Garage automatically uploads and starts <span class="fn" data-no-i18n>savegarage-jb-ps5.elf</span> for you. Opening a save never modifies your console save and always keeps an immutable backup first.</p></div>
+        <p class="note">Just start <strong>Payload Manager</strong> (:${esc(String(v.pldmgrPort))}) or <code>elfldr</code> (:${esc(String(v.elfldrPort))}) on your PS5, leave <strong>Port</strong> at <code>9024</code>, and click <strong>Find PS5 on Wi-Fi</strong> or <strong>Connect &amp; Scan Saves</strong> — Save Garage automatically uploads and starts <span class="fn" data-no-i18n>savegarage-jb-ps5.elf</span> for you.</p></div>
       <div class="fp-slots">
         <div class="jb-form">
-          <label><span>PS5 IP</span><input class="ip" id="jb-host" type="text" placeholder="192.168.1.50" value="${esc(v.host)}" data-jb-host ${off}></label>
-          <label class="jb-port-lbl"><span>Port</span><input class="ip" id="jb-port" type="number" min="1" max="65535" value="${esc(String(v.port))}" data-jb-port ${off}></label>
+          <label><span>PS5 IP</span><input class="ip" id="jb-host" type="text" placeholder="192.168.1.50 (or leave blank to auto-find)" value="${esc(v.host)}" data-jb-host ${off}></label>
+          <label class="jb-port-lbl"><span>Service port</span><input class="ip" id="jb-port" type="number" min="1" max="65535" value="${esc(String(v.port))}" data-jb-port ${off}></label>
         </div>
         <div class="row jb-acts">
           <button class="btn small primary" type="button" data-act="jb-scan" ${off}>${ic('search')}${J.busy === 'scan' ? 'Connecting…' : 'Connect &amp; Scan Saves'}</button>
+          <button class="btn small" type="button" data-act="jb-radar" ${off}>${ic('refresh')}${J.busy === 'radar' ? 'Scanning Wi-Fi…' : 'Find PS5 on Wi-Fi'}</button>
           ${saves.length ? `<label class="jb-toggle"><input type="checkbox" data-jb-all ${J.showAll ? 'checked' : ''}> Show all PS5 titles (${saves.length})</label>` : ''}
         </div>
+        ${radarHtml}
         ${cfg.elfReady ? `<details class="other-save" data-keep="jbElfldr" ${elfldrOpen ? 'open' : ''}><summary>${ic('chevron-down')}Optional: Auto-send loader ports (elfldr :${esc(String(v.elfldrPort))} / Payload Manager :${esc(String(v.pldmgrPort))})</summary>
           <div class="stack" style="margin-top:var(--sg-space-2)">
             <p class="note">Connect &amp; Scan Saves automatically pushes <span class="fn" data-no-i18n>savegarage-jb-ps5.elf</span> via <code>elfldr</code> or <strong>Payload Manager</strong> if port ${esc(String(v.port))} isn’t running yet. Change ports here only if you customized them.</p>
@@ -4048,9 +4091,25 @@
   function jbRedrawCard() {
     for (const el of $$('#jb-ps5-card')) el.outerHTML = jbPick(running() ? 'disabled' : '');
   }
+  function jbPickConsole(host, port) {
+    if (running() || jbState().busy) return;
+    const J = jbState();
+    J.host = String(host || '').trim();
+    J.port = Number(port) || 9024;
+    jbAction('scan');
+  }
   async function jbAction(kind, extra = {}) {
-    const st = S.state, J = jbState(), v = jbVals(st);
-    if (kind !== 'keys-dl' && kind !== 'elf-folder' && !v.host) { J.err = 'Enter your jailbroken PS5 IP address first.'; J.errCode = null; J.msg = null; jbRedrawCard(); return; }
+    const st = S.state, J = jbState();
+    let v = jbVals(st);
+    const needsHost = !['keys-dl', 'elf-folder', 'radar'].includes(kind);
+    if (v.portFixedFrom) {
+      J.host = v.host;
+      J.port = v.port;
+    }
+    if (needsHost && !v.host && kind !== 'scan' && kind !== 'deploy') {
+      J.err = 'Enter your jailbroken PS5 IP address first, or click Find PS5 on Wi-Fi.';
+      J.errCode = null; J.msg = null; jbRedrawCard(); return;
+    }
     J.busy = kind; J.err = null; J.errCode = null; J.msg = null; jbRedrawCard();
     try {
       if (kind === 'keys-dl') {
@@ -4061,29 +4120,69 @@
       } else if (kind === 'elf-folder') {
         const res = await api('/api/jb-ps5/open-elf-folder', {});
         J.msg = `Opened ELF folder: ${res.folder}`;
+      } else if (kind === 'radar') {
+        const rad = await api('/api/jb-ps5/discover', {host: v.host, elfldrPort: v.elfldrPort, pldmgrPort: v.pldmgrPort});
+        J.found = rad.consoles || [];
+        J.scannedSubnets = rad.scannedSubnets || [];
+        J.scanMs = rad.elapsedMs || null;
+        if (J.found.length === 1) {
+          J.host = J.found[0].host;
+          J.port = J.found[0].port || 9024;
+          J.msg = `Found PS5 at ${J.host}. Click Connect & Scan Saves (or tap its chip below).`;
+        } else if (J.found.length > 1) {
+          J.msg = `Found ${J.found.length} PS5 devices on Wi-Fi — tap the console you want to connect to.`;
+        } else {
+          J.msg = null;
+        }
       } else {
-        await api('/api/jb-ps5/settings', v);
+        if (!v.host) {
+          J.msg = 'No IP entered — scanning your local Wi-Fi/LAN for a PS5…';
+          jbRedrawCard();
+          const rad = await api('/api/jb-ps5/discover', {elfldrPort: v.elfldrPort, pldmgrPort: v.pldmgrPort});
+          J.found = rad.consoles || [];
+          J.scannedSubnets = rad.scannedSubnets || [];
+          J.scanMs = rad.elapsedMs || null;
+          if (!J.found.length) {
+            J.errCode = 'jb_auto_deploy_unavailable';
+            J.err = `No PS5 responded on ${(J.scannedSubnets || []).join(', ') || 'local Wi-Fi'}. Open Payload Manager (:${v.pldmgrPort}) or elfldr (:${v.elfldrPort}) on your PS5 or enter its IP manually.`;
+            J.busy = null; jbRedrawCard(); return;
+          }
+          const verifiedConsoles = J.found.filter(c => c.verified);
+          if (J.found.length > 1 && verifiedConsoles.length !== 1) {
+            J.msg = `Found ${J.found.length} consoles — tap the one that is your PS5 below.`;
+            J.busy = null; jbRedrawCard(); return;
+          }
+          const picked = verifiedConsoles[0] || J.found[0];
+          J.host = picked.host;
+          J.port = picked.port || 9024;
+          v = jbVals(st);
+          J.msg = `Found PS5 at ${v.host} — connecting…`;
+          jbRedrawCard();
+        }
+        const cfgPayload = {host: v.host, port: v.port, elfldrPort: v.elfldrPort, pldmgrPort: v.pldmgrPort};
+        await api('/api/jb-ps5/settings', cfgPayload);
+        const portFixNote = v.portFixedFrom ? ` (Note: switched Service Port from loader port ${v.portFixedFrom} to 9024.)` : '';
         if (kind === 'deploy') {
-          const res = await api('/api/jb-ps5/deploy', v);
+          const res = await api('/api/jb-ps5/deploy', cfgPayload);
           onState(await api('/api/state'));
           const via = res.method === 'pldmgr' ? `Payload Manager (:${res.deployPort})` : `elfldr (:${res.deployPort})`;
-          J.msg = res.ps5PayloadOutdated
+          J.msg = (res.ps5PayloadOutdated
             ? `Sent via ${via}, but an older ELF (v${res.ps5PayloadVersion || '?'}) is still listening on :${res.port}. Stop it once in Payload Manager (or reboot once) — v1.69.3+ auto-replaces without rebooting.`
             : res.upgradedFrom
               ? `Auto-updated PS5 payload from v${res.upgradedFrom} to v${res.health?.version || '?'} via ${via} without restarting your PS5!`
-              : `Payload v${res.health?.version || '?'} started via ${via} on ${res.host}:${res.port} (pprCreate: ${res.health?.pprCreate ? 'yes' : 'no'}). Click Connect & Scan Saves.`;
+              : `Payload v${res.health?.version || '?'} started via ${via} on ${res.host}:${res.port} (pprCreate: ${res.health?.pprCreate ? 'yes' : 'no'}). Click Connect & Scan Saves.`) + portFixNote;
           if (!res.ps5PayloadOutdated) promptForkDonate({eyebrow: res.upgradedFrom ? 'PS5 Payload Auto-Updated!' : 'PS5 Payload Started!', title: 'Payload Active Over LAN — Support JB-PS5', sub: 'Updated cleanly without restarting your PS5! Support ongoing PS5 & Android updates below.'});
         } else if (kind === 'scan' || kind === 'refresh-slots') {
-          let res, autoNote = '';
+          let res, autoNote = portFixNote;
           try {
             res = await api('/api/jb-ps5/saves?' + new URLSearchParams({host: v.host, port: String(v.port)}));
           } catch (scanErr) {
-            if (scanErr.code !== 'jb_unreachable' || !st?.jbPs5Status?.elfReady) throw scanErr;
+            if ((scanErr.code !== 'jb_unreachable' && scanErr.code !== 'jb_wrong_service') || !st?.jbPs5Status?.elfReady) throw scanErr;
             J.msg = `Payload not running on :${v.port} — auto-sending savegarage-jb-ps5.elf via elfldr (:${v.elfldrPort}) / Payload Manager (:${v.pldmgrPort})…`;
             jbRedrawCard();
-            const dep = await api('/api/jb-ps5/deploy', v);
+            const dep = await api('/api/jb-ps5/deploy', cfgPayload);
             const via = dep.method === 'pldmgr' ? `Payload Manager (:${dep.deployPort})` : `elfldr (:${dep.deployPort})`;
-            autoNote = ` Auto-started payload v${dep.health?.version || '?'} via ${via}.`;
+            autoNote = ` Auto-started payload v${dep.health?.version || '?'} via ${via}.` + portFixNote;
             res = await api('/api/jb-ps5/saves?' + new URLSearchParams({host: v.host, port: String(v.port)}));
           }
           if (res?.ps5PayloadOutdated && st?.jbPs5Status?.elfReady) {
@@ -4092,16 +4191,16 @@
             J.msg = `Outdated PS5 payload v${oldVer} detected — auto-updating to v${wantVer} without restarting your PS5…`;
             jbRedrawCard();
             try {
-              const dep = await api('/api/jb-ps5/deploy', v);
+              const dep = await api('/api/jb-ps5/deploy', cfgPayload);
               const via = dep.method === 'pldmgr' ? `Payload Manager (:${dep.deployPort})` : `elfldr (:${dep.deployPort})`;
               if (!dep.ps5PayloadOutdated) {
-                autoNote = ` Auto-updated payload v${oldVer} -> v${dep.health?.version || wantVer} via ${via} (no console restart needed).`;
+                autoNote = ` Auto-updated payload v${oldVer} -> v${dep.health?.version || wantVer} via ${via} (no console restart needed).` + portFixNote;
                 res = await api('/api/jb-ps5/saves?' + new URLSearchParams({host: v.host, port: String(v.port)}));
               } else {
-                autoNote = ` (Tried auto-update via ${via}, but older v${dep.ps5PayloadVersion || oldVer} kept port :${v.port} busy.)`;
+                autoNote = ` (Tried auto-update via ${via}, but older v${dep.ps5PayloadVersion || oldVer} kept port :${v.port} busy.)` + portFixNote;
               }
             } catch (upErr) {
-              autoNote = ` (Older ELF v${oldVer} kept running — start elfldr/Payload Manager to auto-update without reboot.)`;
+              autoNote = ` (Older ELF v${oldVer} kept running — start elfldr/Payload Manager to auto-update without reboot.)` + portFixNote;
             }
           }
           onState(await api('/api/state'));
@@ -4122,7 +4221,7 @@
         } else if (kind === 'peek') {
           const res = await api('/api/jb-ps5/peek', {host: v.host, port: v.port});
           J.saves = res.saves || [];
-          J.msg = 'Loaded mission names from your PS5 (read-only, cached on this PC).';
+          J.msg = 'Loaded mission names from your PS5 (read-only, cached on this PC).' + portFixNote;
           promptForkDonate({eyebrow: 'Mission Titles Loaded!', title: 'Slots Identified! Support SaveGarage JB-PS5', sub: 'Pick a slot below to modify it. BTC & Solana tips keep this fork actively updated!'});
         } else if (kind === 'open') {
           if (dirtySlots(st).length && !confirm(T('Open another save? Edits you haven’t saved here are lost.'))) { J.busy = null; jbRedrawCard(); return; }
@@ -33935,6 +34034,8 @@
     if (a === 'enc-pick') { encOpen(b.dataset.name); return; }           // an encrypted save of a folder or zip
     if (a === 'enc-export') { encExport(); return; }                    // the edited save encrypted again for the PS5
     if (a === 'jb-scan') { jbAction('scan'); return; }
+    if (a === 'jb-radar') { jbAction('radar'); return; }
+    if (a === 'jb-pick-console') { jbPickConsole(b.dataset.host, b.dataset.port); return; }
     if (a === 'jb-refresh-slots') { jbAction('refresh-slots'); return; }
     if (a === 'jb-peek') { jbAction('peek'); return; }
     if (a === 'jb-deploy') { jbAction('deploy'); return; }

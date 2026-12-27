@@ -62,7 +62,7 @@ elif os.name == 'nt':
 else:
     GT_DIR = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'garlic-transfer'
 VERSION = '1.69.1'
-FORK_VERSION = '1.69.5'
+FORK_VERSION = '1.69.6'
 # the 3D models' grant (engine/assetgrant.py, 1.57.0): asked of savegarage.dev's relay when the page first wants them
 ASSET_GRANTS = assetgrant.Grants(version=VERSION)
 # The ports the PS5's Data Transfer is offered when it pairs and when a save is sent back: TCP 1004 (control), TCP 1005
@@ -10719,6 +10719,30 @@ def jb_settings(body):
     return jb_status_public()
 
 
+def _jb_resolve_target(host=None, port=None, fallback=None):
+    c = jb_cfg()
+    fb = fallback if isinstance(fallback, dict) else c
+    raw_h = host if host is not None else fb.get('host') or c['host']
+    clean_h, host_p = jbps5.parse_host_input(raw_h)
+    raw_p = port if port not in (None, '') else (host_p if host_p is not None else None)
+    p = jbps5.check_port(int(raw_p) if raw_p is not None else None, fb.get('port') or c['port'])
+    if jbps5.is_loader_port(p, c['elfldrPort'], c['pldmgrPort']):
+        p = jbps5.DEFAULT_PORT
+    return clean_h, p
+
+
+def jb_discover(body=None):
+    c = jb_cfg()
+    merged = dict(c)
+    if isinstance(body, dict):
+        merged.update({k: body[k] for k in ('host', 'port', 'elfldrPort', 'pldmgrPort') if body.get(k) not in (None, '')})
+    try:
+        norm = jbps5.normalize_cfg(merged)
+    except ValueError:
+        norm = c
+    return jbps5.discover_lan(norm)
+
+
 def jb_test(body):
     cfg = jbps5.normalize_cfg(body if isinstance(body, dict) and body.get('host') else jb_cfg())
     if not cfg['host']:
@@ -10751,9 +10775,7 @@ def jb_deploy(body):
 
 
 def jb_list_saves(host=None, port=None):
-    c = jb_cfg()
-    h = (host or c['host']).strip()
-    p = jbps5.check_port(int(port) if port else None, c['port'])
+    h, p = _jb_resolve_target(host, port)
     if not h:
         raise Fail('jb_bad_host', 'Enter your jailbroken PS5 IP address')
     raw_saves = jbps5.list_saves(h, p)
@@ -10790,9 +10812,7 @@ def jb_list_saves(host=None, port=None):
 
 
 def jb_peek_saves(body):
-    c = jb_cfg()
-    h = str((body or {}).get('host') or c['host']).strip()
-    p = jbps5.check_port((body or {}).get('port'), c['port'])
+    h, p = _jb_resolve_target((body or {}).get('host'), (body or {}).get('port'))
     if not h or not jbps5.valid_host(h):
         raise Fail('jb_bad_host', 'Enter a valid PS5 IP address')
     listed = jb_list_saves(h, p)
@@ -10835,9 +10855,7 @@ def jb_open_start(body):
     with LOCK:
         if JOB['status'] == 'running' or STATE.get('localEdit'):
             raise Fail('busy')
-    c = jb_cfg()
-    host = str((body or {}).get('host') or c['host']).strip()
-    port = jbps5.check_port((body or {}).get('port'), c['port'])
+    host, port = _jb_resolve_target((body or {}).get('host'), (body or {}).get('port'))
     ps5_path = str((body or {}).get('path') or '').strip()
     if not host or not jbps5.valid_host(host):
         raise Fail('jb_bad_host', 'Enter a valid PS5 IP address')
@@ -11253,6 +11271,8 @@ class H(BaseHTTPRequestHandler):
     def _jb(self, method, url, n=0):
         path, q = url.path, parse_qs(url.query)
         try:
+            if method == 'GET' and path == '/api/jb-ps5/discover':
+                return self._send(200, jb_discover({'host': (q.get('host') or [None])[0]}))
             if method == 'GET' and path == '/api/jb-ps5/saves':
                 return self._send(200, jb_list_saves((q.get('host') or [None])[0], (q.get('port') or [None])[0]))
             if method == 'GET' and path == '/api/jb-ps5/download':
@@ -11269,6 +11289,8 @@ class H(BaseHTTPRequestHandler):
                 body = self._json_body(n)
                 if path == '/api/jb-ps5/settings':
                     return self._send(200, jb_settings(body))
+                if path == '/api/jb-ps5/discover':
+                    return self._send(200, jb_discover(body))
                 if path == '/api/jb-ps5/test':
                     return self._send(200, jb_test(body))
                 if path == '/api/jb-ps5/deploy':
