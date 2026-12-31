@@ -70,6 +70,8 @@ Solana (SOL):            hR1Et7i2ta7NTZpDMuxKwswFMvK6iqvmdPqNm3VVqk6
 - **Close GTA VI on your PS5** first so the game doesn't overwrite your slot from RAM.
 - Pick your **Target PS5 slot**, tick the confirmation box, and click **`Send Save to PS5`** — or use the **PC Download** card to export for PC ports.
 
+**Edited the save somewhere else?** Use **`Send a different save to PS5`** (on **1. Get Save** and **3. Send Back**): choose any GTA VI story save from your PC (a decrypted `SARC####` / `memory.dat` under any file name, or a `.zip`), pick the PS5 slot, and send. The save goes in unmodified, without opening the editor, and the slot is backed up on the PC and the PS5 first. To get a file for another editor, open your save and use **`Download Raw Save`** on **3. Send Back**.
+
 *Tip: Want a new slot instead of overwriting an existing one? Save into an empty slot in GTA VI, close the game, click **`Refresh slots & mission names`**, and pick the new slot.*
 
 ---
